@@ -2706,6 +2706,7 @@ class Workspace:
             if shift:
                 q.energy = [e + shift for e in r.energy]
                 q.shift_applied = shift
+                q.calib_reference = ann.reference_for(fid, r.sample, r.name)
                 if r.photon_energy:
                     q.photon_energy = r.photon_energy + shift
         self._disp_cache[id(r)] = q

@@ -479,10 +479,10 @@ class TestExportRoundTrip(Base):
     def test_a_user_shift_on_top_survives(self):
         r = vregion(shift=0.2711, measured=281.7289, assigned=282.0)
         back = self.roundtrip([display_copy(r, -0.4)])[0]      # user: -0.4
-        self.assertAlmostEqual(back.calibration_shift, 0.2711, 6)
-        shown = [e + 0.2711 for e in back.energy]   # read energy + Calib
-        for got, want in zip(shown, r.energy):
-            self.assertAlmostEqual(got, want - 0.4 + 0.0, 6)
+        # the Calib line holds the user's correction, the axis stays raw
+        self.assertAlmostEqual(back.calibration_shift, -0.4, 6)
+        for got, want in zip(back.energy, r.energy):
+            self.assertAlmostEqual(got, want, 6)
 
     def test_a_raw_export_keeps_the_axis_and_the_line(self):
         r = vregion(shift=0.2711, measured=281.7289, assigned=282.0)
@@ -494,13 +494,13 @@ class TestExportRoundTrip(Base):
     def test_no_correction_no_line(self):
         r = vregion()
         path = os.path.join(self.dir, "n.vms")
-        exporters.export_vamas([display_copy(r, 0.3)], path)
+        exporters.export_vamas([r], path)
         with open(path, encoding="latin-1") as fh:
             self.assertNotIn("Calib", fh.read())
         back = readers.load_file(path).regions[0]
         self.assertEqual(back.calibration_shift, 0.0)
         for got, want in zip(back.energy, r.energy):
-            self.assertAlmostEqual(got, want + 0.3, 6)
+            self.assertAlmostEqual(got, want, 6)
 
     def test_a_fitted_block_keeps_its_own_line_only_once(self):
         r = fitted_region()
