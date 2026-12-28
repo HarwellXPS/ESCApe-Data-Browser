@@ -12,9 +12,11 @@ from __future__ import annotations
 import os
 import re
 
+import casaexport
 import casafit
 import elements
 import vamasmeta
+import vamasspell
 import sputter
 import timing
 import txfn
@@ -227,6 +229,8 @@ class VamasFile(SpectrumFile):
         h["future_exp"] = [rd.s() for _ in range(rd.n())]
         h["n_future_block"] = rd.n()
         h["n_blocks"] = rd.n()
+        vamasspell.restore(h["comments"], h, ("institution", "instrument",
+                                              "operator", "experiment_id"))
         return h
 
     # -- one block ------------------------------------------------------
@@ -307,6 +311,11 @@ class VamasFile(SpectrumFile):
         b["minmax"] = [(rd.f(), rd.f()) for _ in range(ncv)]
         b["values"] = rd.numbers(nord)
         b["nord"] = nord
+        # names spelled out for other programs, back as they were typed
+        vamasspell.restore(b["comments"], b, ("id", "sample", "source_label",
+                                              "species", "transition"))
+        # line shapes written as CasaXPS ones come back as they were fitted
+        casaexport.restore(b["comments"])
         return b
 
     # -- blocks -> regions ---------------------------------------------

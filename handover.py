@@ -140,8 +140,9 @@ def spectra_parts(docs, display=None, prefer_csv=False, nexus=False):
             with tempfile.TemporaryDirectory(prefix="xpsc_ho_") as tmp:
                 v = os.path.join(tmp, "a.vms")
                 c = os.path.join(tmp, "a.csv")
+                said = []
                 exporters.export_vamas(
-                    regions, v, instrument=inst.get("Instrument", ""),
+                    regions, v, notes=said, instrument=inst.get("Instrument", ""),
                     operator=inst.get("Acquisition computer", ""),
                     experiment_id=os.path.basename(p.path or ""),
                     sample_id=sample or "Sample", metadata=metas)
@@ -165,6 +166,7 @@ def spectra_parts(docs, display=None, prefer_csv=False, nexus=False):
         except (ValueError, OSError) as exc:
             notes.append(f"{sample or 'unnamed sample'}: {exc}")
             continue
+        notes += [f"{sample or 'unnamed sample'}: {t}" for t in said]
         n = len(regions)
         what = f"{n} spectrum" if n == 1 else f"{n} spectra"
         parts.append(Part(

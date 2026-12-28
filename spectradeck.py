@@ -7458,6 +7458,7 @@ class Workspace:
             return False
         parser = source_parser
         inst = parser.instrument if parser else {}
+        said = []
         try:
             if fmt == "csv":
                 note = (provenance_comment(
@@ -7482,11 +7483,12 @@ class Workspace:
                     experiment_id=sources[0] if len(sources) == 1 else "",
                     include_transmission=include_tf, metadata=metas,
                     casa_transmission=casa_transmission,
-                    escape_depth=escape_depth)
+                    escape_depth=escape_depth, notes=said)
         except Exception as exc:
             messagebox.showerror("Export failed", str(exc))
             return False
-        messagebox.showinfo("Exported", f"{n} spectra written to\n{path}")
+        messagebox.showinfo("Exported", "\n\n".join(
+            [f"{n} spectra written to\n{path}", *said]))
         return True
 
     def export_ticked(self, fmt):
