@@ -321,5 +321,83 @@ class TestSession(Base):
             readers.load_file(empty)
 
 
+def make_sequence_vgx():
+    """A run sequence: the group holds a "Wait Object" node, and the sample
+    nodes (Wafer 14 run before Wafer 13) sit under that."""
+    step = lambda name: ct("Standard", "", "", name, "")            # noqa: E731
+    node = lambda name: {                                           # noqa: E731
+        "Contents": ct("C1s Scan", name, "", "Standard", ""),
+        "Embedding 4": {"Contents": step("C1s Scan")}}
+    return olewriter.build({
+        "Contents": ct("X-Ray1 400um - FG OFF", "Gun Shutdown", "C:\\Avantage",
+                       "20260824", "Project X", "Standard platter", "Trial",
+                       ""),
+        "Embedding 10": {
+            "Contents": ct("Multi Point", "X-Ray1 200um - FG  ON", ""),
+            "Embedding 1": {
+                "Contents": ct("Wait Object", ""),
+                "Embedding 2": node("Wafer 14"),
+                "Embedding 3": node("Wafer 13")}}})
+
+
+class TestRunSequence(Base):
+    """Avantage's run sequences put a "Wait Object" folder between the source
+    configuration and the samples; it is not a sample."""
+
+    CFG = "X-Ray1 200um - FG  ON"
+
+    def wafers(self, vgx=False):
+        if vgx:
+            self.put("Trial.VGX", make_sequence_vgx())
+        for k, name in enumerate(("Wafer 13", "Wafer 14")):
+            self.put(f"{self.CFG}/Wait Object/{name}/C1s Scan.avg",
+                     spectrum("C1s Scan", base=10 + 20 * k))
+
+    def test_the_folders_below_it_are_the_samples(self):
+        self.wafers()
+        f = readers.load_file(self.root)
+        self.assertEqual([r.sample for r in f.regions], ["Wafer 13", "Wafer 14"])
+        self.assertEqual([label for label, _ in f.groups], ["Wafer 13", "Wafer 14"])
+        self.assertEqual(f.region_metadata(f.regions[0])["Run step"], "Wait Object")
+
+    def test_the_spectra_keep_their_places_in_the_list(self):
+        # saved workbooks hold metadata edits by position, so only names change
+        self.wafers(vgx=True)
+        f = readers.load_file(self.root)
+        self.assertEqual([r.sample for r in f.regions], ["Wafer 13", "Wafer 14"])
+        self.assertEqual([r.index for r in f.regions], [0, 1])
+
+    def test_scans_directly_in_an_object_folder_keep_its_name(self):
+        self.put(f"{self.CFG}/Test Object/C1s Scan.avg", spectrum("C1s Scan"))
+        f = readers.load_file(self.root)
+        self.assertEqual([r.sample for r in f.regions], ["Test Object"])
+        self.assertNotIn("Run step", f.region_metadata(f.regions[0]))
+
+    def test_edits_saved_under_the_old_name_still_apply(self):
+        from annotations import Annotations, region_key, sample_key
+        self.wafers()
+        f = readers.load_file(self.root)
+        self.assertEqual(f.sample_aliases,
+                         {"Wafer 13": "Wait Object", "Wafer 14": "Wait Object"})
+        ann = Annotations()
+        ann.sample_notes[sample_key("f1", "Wait Object")] = "as received"
+        ann.region_names[region_key("f1", "Wait Object", "C 1s")] = "C 1s x"
+        ann.adopt_aliases("f1", f.sample_aliases)
+        self.assertEqual(ann.sample_notes[sample_key("f1", "Wafer 14")], "as received")
+        self.assertEqual(ann.region_label("f1", "Wafer 13", "C 1s"), "C 1s x")
+
+    def test_spectra_saved_under_the_old_name_are_still_found(self):
+        import workbook as wbk
+        self.wafers(vgx=True)
+        f = readers.load_file(self.root)
+        by_sample = {r.sample: r for r in f.regions}
+        # as a workbook saved them before: both wafers were "Wait Object"
+        ref = lambda pos: {"file": "f1", "pos": pos, "name": "C 1s",     # noqa: E731
+                           "sample": "Wait Object", "etch_level": None}
+        for pos, name in enumerate(("Wafer 13", "Wafer 14")):
+            got, missing = wbk.resolve_refs([ref(pos)], {"f1": f.regions})
+            self.assertEqual((got, missing), ([by_sample[name]], 0), name)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -2,7 +2,8 @@
 
 Avantage writes one ``.VGD`` per scan (and a ``.avg`` text copy on request) into
 ``<experiment>/<source configuration>/<sample>/[<sequence>/]<scan>.VGD`` next to
-``<experiment>.VGX``. Opening the folder (or the ``.VGX``) loads everything as one
+``<experiment>.VGX`` (a run sequence puts its "Wait Object" folder above the
+samples; it is kept as the "Run step", never taken for a sample). Opening the folder (or the ``.VGX``) loads everything as one
 experiment: the samples and analysis points become tree nodes, scans of the same
 core level line up across points, the sample-view camera images (one per point and
 pass) are attached to their points, and each SnapMap is one region whose pixels the
@@ -40,6 +41,22 @@ class LoadCancelled(Exception):
 def _natural(s):
     return [int(t) if t.isdigit() else t.lower()
             for t in re.split(r"(\d+)", s or "")]
+
+
+def _is_run_object(name: str) -> bool:
+    """An Avantage run-sequence step ("Wait Object", ...): a folder that groups
+    the samples measured under it, never a sample itself."""
+    n = name.strip().lower()
+    return n.endswith(" object") and len(n) > len(" object")
+
+
+def _run_steps(parts):
+    """The run-sequence folders between the configuration and the sample, in a
+    path (split into parts) below the root."""
+    i = 1
+    while i + 2 < len(parts) and _is_run_object(parts[i]):
+        i += 1
+    return parts[1:i]
 
 
 def find_vgx(folder: str):
@@ -210,7 +227,7 @@ class ThermoExperiment(SpectrumFile):
     def _sample_of(self, parts):
         """``(sample, configuration)`` from a path below the root."""
         if len(parts) >= 3:
-            return parts[1], parts[0]
+            return parts[1 + len(_run_steps(parts))], parts[0]
         if len(parts) == 2:
             return parts[0], ""
         return os.path.basename(self.root_dir) or "Experiment", ""
@@ -255,13 +272,24 @@ class ThermoExperiment(SpectrumFile):
                 t = _time_of(blob, scan)
                 blob.name = f"{blob.sample}  {t}".strip()
                 images.append(blob)
+            parts = rel.split(os.sep)
+            steps = _run_steps(parts)
+            # the list keeps the order it had when the step was taken for the
+            # sample: saved workbooks hold some edits by position
+            was = parts[1] if steps else sample
             for r in sub.regions:
                 point = r.sample                       # "Pt #001a", or ""
                 r.sample = f"{sample} {point}" if point else sample
+                if steps:
+                    old = f"{was} {point}" if point else was
+                    r.extra["sample_was"] = old
+                    r.extra.setdefault("acq_metadata", {})["Run step"] = \
+                        " / ".join(steps)
+                    self.sample_aliases[r.sample] = old
                 r.extra["group"] = sample
                 r.extra["config"] = config
                 r.extra["scan"] = scan
-                r.extra["sort"] = rank(config, sample, scan)
+                r.extra["sort"] = rank(config, was, scan)
                 r.source = os.path.basename(f)
                 regions.append(r)
                 if sub.kind in ("spectrum", "map", "levels") and r.pos_x is not None \

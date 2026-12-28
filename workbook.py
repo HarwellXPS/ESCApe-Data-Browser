@@ -172,7 +172,9 @@ def resolve_refs(refs, regions_by_file):
     ``regions_by_file`` maps file id -> that file's region list. A reference
     is matched by position when the region there is the one expected;
     otherwise by (name, sample, etch level) among regions not yet taken, in
-    case a reader's ordering changed."""
+    case a reader's ordering changed. A reference saved before a reader gave a
+    sample a better name is matched by its old name
+    (``extra["sample_was"]``), at its position first."""
     out, used, missing = [], set(), 0
     for ref in refs:
         regs = regions_by_file.get(ref.get("file"), [])
@@ -182,15 +184,21 @@ def resolve_refs(refs, regions_by_file):
         def key(r):
             return (r.name, r.sample, r.etch_level)
 
+        def was(r):
+            return (r.name, r.extra.get("sample_was"), r.etch_level)
+
         hit = None
-        if isinstance(pos, int) and 0 <= pos < len(regs) \
-                and key(regs[pos]) == want and id(regs[pos]) not in used:
-            hit = regs[pos]
+        at = regs[pos] if isinstance(pos, int) and 0 <= pos < len(regs) else None
+        if at is not None and want in (key(at), was(at)) and id(at) not in used:
+            hit = at
         else:
             for r in regs:
                 if key(r) == want and id(r) not in used:
                     hit = r
                     break
+            if hit is None:
+                hit = next((r for r in regs
+                            if was(r) == want and id(r) not in used), None)
         if hit is None:
             missing += 1
         else:

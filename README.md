@@ -687,6 +687,10 @@ experiment, with a progress box you can cancel:
 * the `.VGX` supplies the experiment, project and platter names and the run
   order; the sample names come from the folder names. When a scan exists as
   both `.VGD` and `.avg`, the binary one is used;
+* a run sequence's "Wait Object" folder is not taken for a sample: the folders
+  inside it are (the step is a metadata row, "Run step"). Those samples are
+  listed by scan and name, not in run order. Notes, renames and ticked spectra
+  saved while they were all called "Wait Object" still apply;
 * files that cannot be read are listed once at the end and the rest still
   loads; an acquisition that was aborted before any data existed and the
   auto-height (Z) tables are set aside, not treated as errors;

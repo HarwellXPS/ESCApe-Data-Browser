@@ -333,9 +333,9 @@ class SpectrumFile:
         self.annotations = None
         self.file_id = ""
         self._pos = {}                 # id(region) -> position in regions
-        # sample name -> the plainer name it came from, where a reader split a
-        # sample into several (Kratos runs); the app lets the new sample begin
-        # with the annotations of the plain one
+        # sample name -> the name it had before, where a reader now names it
+        # better (Kratos runs split apart, Avantage run-sequence folders); the
+        # app lets the new sample begin with the annotations of the old one
         self.sample_aliases: dict = {}
 
     def load(self, path: str):
