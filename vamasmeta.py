@@ -44,10 +44,11 @@ VAMAS_OWN = ("Photon energy (eV)", "Pass energy (eV)", "Dwell (s)",
 
 
 def _esc(text: str) -> str:
-    r"""Latin-1 safe: anything beyond it becomes ``\uXXXX``; a literal
-    backslash before a "u" is doubled so it cannot be mistaken for one."""
-    text = re.sub(r"\\(?=u)", r"\\\\", text)
-    return "".join(c if ord(c) < 256 else f"\\u{ord(c):04x}" for c in text)
+    r"""A literal backslash before a "u" is doubled, so it is not taken for an
+    escape.  Characters are written as they are: the writer's plain-character
+    pass (``vamasspell``) spells them.  Older files hold ``\uXXXX``, which
+    reading still takes."""
+    return re.sub(r"\\(?=u)", r"\\\\", text)
 
 
 def _unesc(text: str) -> str:

@@ -55,9 +55,11 @@ class TestBlock(unittest.TestCase):
         self.assertEqual(back["Key - odd"], "v")
         self.assertEqual(back["Fluence (ions/cm\u00b2)"], "1.5e13")
 
-    def test_lines_are_latin1_safe(self):
-        for line in vm.encode({"X": "Al K\u03b1 \u2192 \u65e5"}):
-            line.encode("latin-1")
+    def test_characters_are_left_for_the_writer_and_old_escapes_read(self):
+        line = "X: Al K\u03b1 \u2192 \u65e5"
+        self.assertEqual(vm.encode({"X": "Al K\u03b1 \u2192 \u65e5"})[1], line)
+        self.assertEqual(vm.decode([vm.START, "X: K\\u03b1", vm.END]),
+                         {"X": "K\u03b1"})
 
     def test_blocks_amid_other_comment_lines(self):
         lines = ["Casa Info Follows", "0", vm.START, "A: 1", vm.END,
@@ -220,8 +222,8 @@ class TestRoundTrip(unittest.TestCase):
             text = fh.read()
         self.assertEqual(text.count(vm.START), 2)      # header + one block
         self.assertIn("Lens mode: Hybrid", text)
-        self.assertIn("K\\u03b1", text)                 # escaped, not lost
-        text.encode("ascii", errors="strict") if False else None
+        self.assertIn("Kalpha", text)                   # spelled, not lost
+        self.assertIn("As typed here : ", text)         # and kept as typed
 
     def test_metadata_list_may_be_shorter_or_partly_empty(self):
         regs = [reg("C 1s", "A"), reg("O 1s", "A")]

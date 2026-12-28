@@ -18,6 +18,7 @@ import metasummary
 import timing
 import txfn
 import vamasmeta
+import vamasspell
 
 # ==========================================================================
 #  EXPORTERS
@@ -189,6 +190,8 @@ def export_vamas(regions, path, institution="Not specified",
 
     L = []
     a = L.append
+    # each block's lines and comment count, for the plain-character pass
+    stretches = []
 
     # ---- experiment header ----
     a("VAMAS Surface Chemical Analysis Standard Data Transfer Format 1988 May 4")
@@ -211,7 +214,9 @@ def export_vamas(regions, path, institution="Not specified",
 
     now = datetime.datetime.now()
     SENT = "1E+37"    # VAMAS "not specified" sentinel
+    header_end = len(L)
     for r, md in pairs:
+        start = len(L)
         hv = r.photon_energy if r.photon_energy else 1486.69
         # Kinetic-energy abscissa (matches CasaXPS and the transmission axis).
         nex = r.is_nexafs          # NEXAFS: photon energy, no analyser
@@ -304,6 +309,7 @@ def export_vamas(regions, path, institution="Not specified",
             comment += vamasmeta.encode(
                 {k: v for k, v in md.items()
                  if k not in vamasmeta.EXPERIMENT_KEYS})
+        count_at = len(L)
         a(str(len(comment)))      # lines in block comment
         for c in comment:
             a(c)
@@ -387,10 +393,14 @@ def export_vamas(regions, path, institution="Not specified",
         else:
             for c in counts:
                 a(fc(c))
+        stretches.append((start, len(L), count_at))
 
     a("end of experiment")
-    # Latin-1: what other VAMAS software (CasaXPS) reads; anything beyond it
-    # was escaped in the metadata block, other fields fall back to "?"
+    # plain characters for other programs, what was typed kept in the
+    # comments; last block first, so the positions before it still hold
+    for start, end, count_at in reversed(stretches):
+        vamasspell.spell_stretch(L, start, end, count_at)
+    vamasspell.spell_stretch(L, 1, header_end, 5)    # the header
     with open(path, "w", newline="\r\n", encoding="latin-1",
               errors="replace") as fh:
         fh.write("\n".join(L) + "\n")
