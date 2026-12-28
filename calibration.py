@@ -85,7 +85,11 @@ def casa_statement(items) -> str:
         pairs = sorted(set((round(m, 4), round(a, 4)) for m, a in pairs))
         where = f"{label} " if label else "the data "
         shifts = [a - m for m, a in pairs]
-        if len(pairs) == 1:
+        if len(pairs) == 1 and pairs[0][0] == 0.0:
+            # a line that holds only the shift: no peak was recorded
+            out.append(f"Binding energies of {where}were charge-corrected in "
+                       f"CasaXPS by {shifts[0]:+.2f} eV.")
+        elif len(pairs) == 1:
             m, a = pairs[0]
             out.append(f"Binding energies of {where}were charge-corrected in "
                        f"CasaXPS by {a - m:+.2f} eV (reference peak measured "

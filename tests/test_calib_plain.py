@@ -2,10 +2,13 @@
 inside the CasaXPS section, with any fit in the corrected frame: CasaXPS
 reads that, and KherveFitting passes over a line marked ``Regions Comps``."""
 
+import copy
 import os
 import tempfile
 import unittest
 
+import annotations
+import calibration
 import casafit
 import exporters
 import readers
@@ -152,6 +155,82 @@ class PlainCalibLine(unittest.TestCase):
             if points(self.back()) != points(r):
                 wrong.append((shift, points(r), points(self.back())))
         self.assertEqual(wrong, [])
+
+
+class OwnCalibration(unittest.TestCase):
+    """A calibration set in the app travels in the one ``Calib`` line too, with
+    the photon energy left as it was: programs differ in what they make of the
+    source energy."""
+
+    setUp = PlainCalibLine.setUp
+    export = PlainCalibLine.export
+    back = PlainCalibLine.back
+    calib = PlainCalibLine.calib
+    assert_same_fit = PlainCalibLine.assert_same_fit
+
+    def own(self, r, shift, reference=None):
+        """What ``Workspace._display`` makes of a region with the user's own
+        calibration."""
+        q = copy.copy(r)
+        q.energy = [e + shift for e in r.energy]
+        q.photon_energy = r.photon_energy + shift
+        q.shift_applied = shift
+        if reference is not None:
+            q.calib_reference = reference
+        return q
+
+    def check(self, r, q, line, shift):
+        lines = self.export(q)
+        self.assertEqual(self.calib(lines), [line])
+        self.assertEqual(float(lines[lines.index("XPS") + 2]), HV)
+        got = self.back()
+        self.assertAlmostEqual(got.calibration_shift, shift, 6)
+        for a, b in zip(got.energy, r.energy):
+            self.assertAlmostEqual(a, b, 6)
+        if r.fit:
+            self.assert_same_fit(got, r)
+
+    def test_it_replaces_the_files_own(self):
+        r = region(fit_lines(FLAGGED))
+        self.check(r, self.own(r, -0.8, reference=285.4),
+                   "Calib M = 286.2 A = 285.4 BE ADD", -0.8)
+
+    def test_on_a_file_with_no_calibration(self):
+        r = region(fit_lines(), shift=0.0)
+        self.check(r, self.own(r, -0.8, reference=285.4),
+                   "Calib M = 286.2 A = 285.4 BE ADD", -0.8)
+
+    def test_without_a_recorded_reference_the_line_holds_the_shift(self):
+        r = region(None, shift=0.0)
+        self.check(r, self.own(r, -0.8), "Calib M = 0 A = -0.8 BE ADD", -0.8)
+
+    def test_the_methods_sentence_claims_no_measured_value_it_has_not(self):
+        text = calibration.casa_statement([("S", 0.0, -0.8)])
+        self.assertIn("-0.80 eV", text)
+        self.assertNotIn("measured at", text)
+
+    def test_the_reference_of_a_calibration_is_found_by_its_scope(self):
+        a = annotations.Annotations()
+        key = annotations.region_key("f", "S", "C 1s")
+        a.set_shift(annotations.sample_key("f", "S"), 0.5,
+                    {"reference": 100.0, "measured": 99.5})
+        self.assertEqual(a.reference_for("f", "S", "C 1s"), 100.0)
+        a.set_shift(key, -0.8, {"reference": 285.4, "measured": 286.2})
+        self.assertEqual(a.reference_for("f", "S", "C 1s"), 285.4)
+        a.set_shift(key, -0.3)              # changed without a reference
+        self.assertIsNone(a.reference_for("f", "S", "C 1s"))
+
+
+class CalibratedInTheApp(unittest.TestCase):
+
+    def test_the_apps_own_calibration_reaches_the_export(self):
+        from test_reels_calibration import make_workspace
+        r = region(None, shift=0.0)
+        ws, _doc = make_workspace(self, regions=[r])
+        ws.apply_calibration(r, "region", -0.8,
+                             {"measured": 286.2, "reference": 285.4})
+        shown = ws._display(r)
+        self.assertEqual(shown.calib_reference, 285.4)
 
 
 if __name__ == "__main__":

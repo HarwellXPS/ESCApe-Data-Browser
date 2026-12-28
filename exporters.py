@@ -255,14 +255,18 @@ def export_vamas(regions, path, institution="Not specified",
         a("0")                    # hours in advance of GMT
         # block comment: include etch info for depth profiles
         comment = list(casafit.to_lines(getattr(r, "fit", None)))
-        cc = r.extra.get("casa_calib") if r.calibration_shift else None
-        if cc and not any(str(c).strip().startswith("Calib") for c in comment):
-            # the charge correction the source file recorded travels as a
-            # Calib line (the CasaXPS convention), not in the axis
-            comment = casafit.add_calib(comment, casafit.calib_line(
-                cc["measured"], cc["assigned"]))
+        # the charge correction in force, the file's or the app's own, travels
+        # as one plain Calib line (the CasaXPS convention), not in the axis
+        total = 0.0
         if not nex and "kinetic" not in (r.energy_label or "").lower():
-            # one plain Calib line, which KherveFitting applies too
+            total = r.shift_applied or r.calibration_shift
+        if total:
+            cc = r.extra.get("casa_calib")
+            ref = getattr(r, "calib_reference", None)
+            measured = (ref - total if ref is not None
+                        else cc["measured"] if cc else 0.0)
+            comment = casafit.plain_calib(comment, measured, measured + total)
+        else:
             comment = casafit.plain_calib(comment)
         if nex:
             comment += [
@@ -307,11 +311,11 @@ def export_vamas(regions, path, institution="Not specified",
         a("" if iss else anode)   # analysis source label
         if r.is_iss and not nex:   # ion: atomic number, atoms, charge
             a(str(ion or elements.ION_Z["He+"])); a("1"); a("1")
-        # A display copy already carries the file's own correction in hv and
-        # the binding energies; the Calib line brings it back on reading, so
-        # the axis keeps only what the user added on top.
-        a(SENT if iss else
-          f"{hv - (r.calibration_shift if r.shift_applied else 0.0):.10g}")
+        # A display copy carries the correction in hv and the binding
+        # energies; the Calib line brings it back on reading, so the file
+        # keeps the photon energy as it was (programs differ in what they
+        # make of this field).
+        a(SENT if iss else f"{hv - r.shift_applied:.10g}")
                                   # source characteristic energy
         a(SENT if iss else (power or SENT))  # source strength (W)
         beam = None if iss else _beam_widths(md)

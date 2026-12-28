@@ -433,6 +433,22 @@ class Annotations:
                 return float(self.shifts[key])
         return default
 
+    def reference_for(self, fid, sample, name):
+        """The energy the user's calibration in force for a region set its
+        reference peak to, or None when none is recorded for that shift."""
+        for key in (region_key(fid, sample, name), sample_key(fid, sample),
+                    str(fid)):
+            if key not in self.shifts:
+                continue
+            for entry in reversed(self.calibration):
+                if (entry.get("scope") == key and abs(
+                        entry.get("shift", 0.0) - self.shifts[key]) < 1e-9):
+                    return entry.get("reference")
+                if entry.get("scope") == key:
+                    break
+            return None
+        return None
+
     def set_shift(self, scope_key, shift, entry=None):
         if abs(shift) < 1e-12:
             self.shifts.pop(scope_key, None)

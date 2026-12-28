@@ -391,25 +391,37 @@ def add_calib(comment, line) -> list:
     return [line, *comment]
 
 
-def plain_calib(comment) -> list:
+def plain_calib(comment, measured=None, assigned=None) -> list:
     """``comment`` with its charge correction as the one plain ``Calib`` line
     (no ``Regions`` / ``Comps``), the fit's energies in the corrected frame as
     such a line says: CasaXPS reads either form, KherveFitting applies only
-    the plain one. A comment that already is so, or has no ``Calib``, comes
-    back unchanged."""
+    the plain one. ``measured`` / ``assigned`` set the correction to write (the
+    app's own calibration); without them the comment keeps its own, and one
+    that already is so, or has no ``Calib``, comes back unchanged."""
     cal = calibration(comment)
-    if cal is None:
-        return list(comment)
+    if assigned is None:
+        if cal is None:
+            return list(comment)
+        measured, assigned = cal.measured, cal.assigned
+    shift = assigned - measured
     found = [i for i, raw in enumerate(comment)
              if _CALIB.match(str(raw).strip())]
-    flags = _CALIB.match(comment[found[0]].strip()).group(3).upper().split()
-    if len(found) == 1 and not {"REGIONS", "COMPS"} & set(flags):
-        return list(comment)
-    region, comp = cal.region_shift - cal.shift, cal.comp_shift - cal.shift
-    out = [_moved(str(line), region, comp) for line in comment]
+    line = f"Calib M = {measured:.10g} A = {assigned:.10g} BE ADD"
+    # how far the stored numbers are from the frame the new line says
+    region = (cal.region_shift if cal else 0.0) - shift
+    comp = (cal.comp_shift if cal else 0.0) - shift
+    out = [str(x) for x in comment]
+    if abs(region) > 1e-9 or abs(comp) > 1e-9:
+        out = [_moved(x, region, comp) for x in out]
+    elif len(found) == 1:
+        flags = _CALIB.match(out[found[0]].strip()).group(3).upper().split()
+        if (not {"REGIONS", "COMPS"} & set(flags)
+                and abs(cal.measured - measured) < 1e-6):
+            return out
+    if not found:
+        return add_calib(out, line)
     at = found[0]
-    out[at] = (f"Calib M = {cal.measured:.10g} A = {cal.assigned:.10g} "
-               "BE ADD")
+    out[at] = line
     for i in reversed(found[1:]):
         del out[i]
     # CasaXPS counts the lines: a section with the wrong count is not read
