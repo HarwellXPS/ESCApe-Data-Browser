@@ -23,6 +23,10 @@ import re
 
 # projectile masses (u)
 ION_MASS = {"H+": 1.0078, "He+": 4.0026, "Ne+": 19.9924, "Ar+": 39.9624}
+# atomic numbers, for the sputtering-ion fields of a VAMAS ISS block
+ION_Z = {"H+": 1, "He+": 2, "Ne+": 10, "Ar+": 18}
+# starts the comment line that says such a block's ion was not recorded
+ASSUMED_ION = "ISS ion assumed"
 DEFAULT_THETA = 123.03           # deg: Thermo's (an Avantage ISS file records
                                  # 123.028, and a calibrated beam energy)
 DEFAULT_ION = "He+"

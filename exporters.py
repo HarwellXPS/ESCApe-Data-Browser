@@ -13,6 +13,7 @@ import struct
 import datetime
 
 import casafit
+import elements
 import metasummary
 import timing
 import txfn
@@ -279,6 +280,19 @@ def export_vamas(regions, path, institution="Not specified",
             comment.append(f"Etch level : {r.etch_level}")
         if r.etch_time is not None:
             comment.append(f"Etch time (s) : {r.etch_time:g}")
+        # ISO 14976: an ISS block states its ion (CasaXPS refuses the file
+        # without): what the user saved, else what the source file records
+        ion = None
+        if r.is_iss and not nex:
+            ion = elements.ION_Z.get(
+                (md or {}).get("ISS ion")
+                or (r.extra.get("iss") or {}).get("ion")
+                or r.extra.get("sputter_ion"))
+            if ion is None:
+                comment.append(
+                    f"{elements.ASSUMED_ION} : He+ was not read from the "
+                    "source file; it fills the sputtering-ion fields the "
+                    "format requires")
         if md:
             comment += vamasmeta.encode(
                 {k: v for k, v in md.items()
@@ -287,8 +301,9 @@ def export_vamas(regions, path, institution="Not specified",
         for c in comment:
             a(c)
         a("AES dir" if nex else "ISS" if iss else "XPS")  # technique
-        a("" if iss else anode)   # analysis source label (the ion is not in
-                                  # the file, so none is claimed for ISS)
+        a("" if iss else anode)   # analysis source label
+        if r.is_iss and not nex:   # ion: atomic number, atoms, charge
+            a(str(ion or elements.ION_Z["He+"])); a("1"); a("1")
         # A display copy already carries the file's own correction in hv and
         # the binding energies; the Calib line brings it back on reading, so
         # the axis keeps only what the user added on top.

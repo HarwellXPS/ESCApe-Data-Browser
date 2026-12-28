@@ -13,6 +13,7 @@ import os
 import re
 
 import casafit
+import elements
 import vamasmeta
 import sputter
 import timing
@@ -71,6 +72,11 @@ def casa_block_facts(lines):
             out["neutraliser"] = (f"{desc}, " if desc else "") + (
                 f"{cur:g} µA, {en:.3g} eV")
     return out
+
+
+# techniques whose blocks state an ion after the analysis source label
+_ION_TECHNIQUES = ("FABMS", "FABMS ENERGY SPEC", "ISS", "SIMS",
+                   "SIMS ENERGY SPEC", "SNMS", "SNMS ENERGY SPEC")
 
 
 class VamasError(Exception):
@@ -246,6 +252,17 @@ class VamasFile(SpectrumFile):
         nums = []
         while rd.peek_number():
             nums.append(rd.f())
+        # ISO 14976: a depth-profile mode, and an ion scattering or SIMS
+        # block, give the ion's atomic number, number of atoms and charge
+        # first. Files without them (ours once) have only six numbers.
+        if (mode in ("SDP", "SDPSV", "MAPDP", "MAPSVDP")
+                or tech in _ION_TECHNIQUES) and len(nums) >= 9:
+            z, n, q = nums[:3]
+            ion = (1 <= z <= 118 and n >= 1
+                   and all(v == int(v) for v in (z, n, q)))
+            if ion or min(z, n, q) >= 1e36:
+                b["ion"] = (z, n, q)
+                del nums[:3]
         if len(nums) < 6:
             raise VamasError("source/geometry fields are shorter than expected")
         b["hv"], b["source_strength"] = nums[0], nums[1]
@@ -466,6 +483,12 @@ class VamasFile(SpectrumFile):
         kv = kv_from_lines(b["comments"])
         r.extra["comments"] = kv
         r.extra["comment_lines"] = list(b["comments"])
+        ion = b.get("ion")
+        if tech.upper() == "ISS" and ion and ion[1:] == (1, 1) and not any(
+                c.startswith(elements.ASSUMED_ION) for c in b["comments"]):
+            symbol = {z: s for s, z in elements.ION_Z.items()}.get(ion[0])
+            if symbol:
+                r.extra["sputter_ion"] = symbol
         r.extra["n_scans"] = b["n_scans"]
         mode = analyser_mode_name(b["analyser_mode"])
         if mode:
