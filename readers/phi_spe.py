@@ -9,10 +9,18 @@ Values are counts per second (PHI's own VAMAS export leaves them as stored).
 
 The 96-byte block header says how its data are stored (all 32-bit integers
 except the text): ``+20`` number of points, ``+56`` the unit (``c/s``),
-``+72`` the **data type** (``f8`` = float64, ``f4`` = float32), ``+76`` the
+``+72`` the **data type** (``f8`` = float64, ``f4`` = float32, ``u4`` =
+unsigned 32-bit), ``+76`` the
 data length in bytes and ``+80`` the data offset from the start of the binary
 section. The numbers are little-endian, except in files that Casa Software's
 CasaXPS wrote for Thermo data, which are big-endian (the preamble tells).
+
+``u4`` data (the SurfaceSpectra polymer database: Scienta ESCA300 spectra in
+this format) are **summed counts**, not counts per second, although the unit
+at ``+56`` still says ``c/s``: read as rates, the narrow scans would beat the
+survey taken at twice the pass energy, and PET's valence band would be 72
+times its survey. The number of sweeps summed is not recorded, which the
+region's note says.
 
 ``SpectralRegDef: idx area name Z npts step start end start end time PE ...``
 gives the binding-energy axis (start, negative step). The header also holds
@@ -32,9 +40,15 @@ from .base import (Region, SpectrumFile, analyser_mode_name, canon_region_name,
 PREAMBLE = 16
 BLOCK_HEADER = 96            # bytes per region, all stored before the data
 MAX_COUNTS = 1e12            # larger (or not finite) means a misread layout
-_ITEM = {b"f8": ("d", 8), b"f4": ("f", 4)}      # block-header data-type tag
+_ITEM = {b"f8": ("d", 8), b"f4": ("f", 4),
+         b"u4": ("I", 4)}                       # block-header data-type tag
+_WHOLE_NOTE = (
+    "Stored as whole numbers: read as summed counts, not counts/s. The file "
+    "does not record the number of sweeps, so a rate worked out from the time "
+    "per step may be too high, and regions with different numbers of sweeps "
+    "are not on one scale.")
 _DEF_RE = re.compile(r"^SpectralRegDef\s*:")
-_SURVEY_NAMES = {"su1s", "xpssurvey"}            # PHI's names for a survey
+_SURVEY_NAMES = {"su", "su1s", "xpssurvey"}      # PHI's names for a survey
 _SUBSHELL_RE = re.compile(r"^([A-Z][a-z]?)(\d[spdf])(\d)$")
 _NUMBER_RE = re.compile(r"^\d+(?:\.\d+)?$")
 _SOURCE_RE = re.compile(r"^([A-Z][a-z]?)\s+\d")
@@ -168,7 +182,8 @@ class PhiSpeFile(SpectrumFile):
                 technique=kv.get("technique", "XPS") or "XPS",
                 energy=energy, counts=counts, energy_label="Binding Energy",
                 energy_units="eV", count_label="Intensity",
-                count_units="counts/s",
+                count_units="counts" if code == "I" else "counts/s",
+                note=_WHOLE_NOTE if code == "I" else "",
                 decodable=True, sample=sample, photon_energy=hv,
                 pass_energy=pe, dwell=dwell, step=abs(step) or None,
                 date=date, anode=anode)
@@ -255,8 +270,8 @@ class PhiSpeFile(SpectrumFile):
             if tag not in _ITEM:
                 raise ValueError(
                     f"unsupported data type {tag.decode('latin-1')!r} in the "
-                    "PHI .spe block header (float32 'f4' and float64 'f8' "
-                    "are read)")
+                    "PHI .spe block header (float32 'f4', float64 'f8' and "
+                    "unsigned 'u4' are read)")
             code, size = _ITEM[tag]
             n_hdr = struct.unpack_from(f"{bo}i", data, h + 20)[0]
             length = struct.unpack_from(f"{bo}i", data, h + 76)[0]

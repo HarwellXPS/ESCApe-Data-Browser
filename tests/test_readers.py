@@ -279,7 +279,8 @@ class TestPhiSpe(Tmp):
         """A PHI .spe whose 96-byte block headers carry the data type (+72),
         length (+76) and offset (+80), as the real files do. ``regions`` is
         [(name, [counts], step, start)]; ``pad`` bytes sit before the data."""
-        code, size = {b"f8": ("d", 8), b"f4": ("f", 4)}.get(tag, ("d", 8))
+        code, size = {b"f8": ("d", 8), b"f4": ("f", 4),
+                      b"u4": ("I", 4)}.get(tag, ("d", 8))
         head = ["SOFH", "Technique: XPS", "FileDesc: " + desc,
                 "FileDate: " + date, "AcqFileDate: " + date,
                 "XraySource: " + source, "XrayPower: 25.0 W",
@@ -324,6 +325,26 @@ class TestPhiSpe(Tmp):
         self.assertEqual(f.warnings, [])
         self.assertEqual(f.regions[1].counts, self.REGIONS[1][1])
         self.assertEqual(f.regions[0].counts, self.REGIONS[0][1])
+
+    def test_whole_numbers_are_summed_counts(self):
+        # the SurfaceSpectra polymer database (Scienta ESCA300 data in PHI's
+        # format): u4, a header unit that still says c/s, "Su" for the survey
+        regions = [("Su", [23, 4000, 40597, 5], -1.0, 1000.0),
+                   ("C1s", [366, 8924, 333], -0.05, 290.0)]
+        for order in "<>":
+            f = load_file(self.write("poly.spe", self.phi_blob(
+                regions, order=order, tag=b"u4")))
+            self.assertEqual([r.name for r in f.regions], ["Survey", "C 1s"])
+            self.assertEqual([r.counts for r in f.regions],
+                             [regions[0][1], regions[1][1]])
+            self.assertEqual({r.count_units for r in f.regions}, {"counts"})
+            self.assertIn("sweeps", f.regions[0].note)
+
+    def test_float_data_stay_count_rates(self):
+        f = load_file(self.write("q.spe", self.phi_blob(self.REGIONS,
+                                                       tag=b"f4")))
+        self.assertEqual({r.count_units for r in f.regions}, {"counts/s"})
+        self.assertEqual({r.note for r in f.regions}, {""})
 
     def test_big_endian_file(self):
         f = load_file(self.write("be.spe", self.phi_blob(self.REGIONS,
