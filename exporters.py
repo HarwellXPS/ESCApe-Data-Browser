@@ -259,8 +259,11 @@ def export_vamas(regions, path, institution="Not specified",
         if cc and not any(str(c).strip().startswith("Calib") for c in comment):
             # the charge correction the source file recorded travels as a
             # Calib line (the CasaXPS convention), not in the axis
-            comment.insert(0, casafit.calib_line(cc["measured"],
-                                                 cc["assigned"]))
+            comment = casafit.add_calib(comment, casafit.calib_line(
+                cc["measured"], cc["assigned"]))
+        if not nex and "kinetic" not in (r.energy_label or "").lower():
+            # one plain Calib line, which KherveFitting applies too
+            comment = casafit.plain_calib(comment)
         if nex:
             comment += [
                 "Technique : NEXAFS (written with technique AES dir so the "
