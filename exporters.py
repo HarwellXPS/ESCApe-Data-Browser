@@ -140,6 +140,13 @@ def _work_function(md):
     return v if v > 0 else None
 
 
+def _is_rate(unit):
+    """Is ``unit`` a count rate ("counts/s", "c/s", "CPS")?"""
+    u = "".join((unit or "").split()).lower()
+    return u in ("c/s", "cps", "c/sec", "count/s", "counts/s", "counts/sec",
+                 "counts/second", "countspersecond")
+
+
 def export_vamas(regions, path, institution="Not specified",
                  instrument="", operator="", experiment_id="",
                  sample_id="Sample", include_transmission=True,
@@ -230,6 +237,13 @@ def export_vamas(regions, path, institution="Not specified",
         if r.conditions.get("X-ray Power"):
             power = r.conditions["X-ray Power"].replace("W", "").strip()
         per_sweep, n_scans = r.dwell_and_scans()   # VAMAS: time per scan
+        # An ordinary ("d") ordinate is counts: CasaXPS and KherveFitting
+        # divide it by dwell and scans. A rate (PHI) is turned into counts, or
+        # says "c/s" when there is no dwell to do it with.
+        rate = _is_rate(r.count_units)
+        if rate and per_sweep and not nex:
+            counts = [c * per_sweep * n_scans for c in counts]
+            rate = False
         dwell = f"{per_sweep:.6g}" if per_sweep else SENT
 
         a(r.name)                 # block identifier
@@ -309,7 +323,7 @@ def export_vamas(regions, path, institution="Not specified",
         if nex:                   # corresponding var 1: label, units
             a(r.count_label or "Signal"); a(r.count_units or "d")
         else:
-            a("Intensity"); a("d")
+            a("Intensity"); a("c/s" if rate else "d")
         if trans:
             a("Transmission"); a("d")   # corresponding var 2
         a("pulse counting")       # signal mode
