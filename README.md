@@ -61,6 +61,7 @@ energy* (not charge-corrected) whenever the photon energy is known.
 | `lineshapes.py`, `casafit.py` | CasaXPS fits from VAMAS: line shapes, backgrounds, parsing and reconstruction |
 | `sputter.py`, `sputter_ui.py` | sputter settings, fluence and depth axes |
 | `vamasmeta.py` | metadata carried in VAMAS comments |
+| `vamasspell.py`, `casaexport.py` | plain characters in VAMAS files; KherveFitting and Avantage fits written as CasaXPS fits |
 | `elements.py`, `reels.py`, `iss_ui.py` | ISS element identification, REELS band gap and their dialog |
 | `holder.py` | holder-photo geometry: stage position → photo pixel, calibration nudges, marker picking |
 | `fonts.py`, `assets/fonts/` | bundled fonts: IBM Plex Sans (the default), Plex Serif / Mono, Inter, Source Sans 3, STIX Two Text (SIL Open Font License) |

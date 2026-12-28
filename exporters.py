@@ -12,6 +12,7 @@ import math
 import struct
 import datetime
 
+import casaexport
 import casafit
 import elements
 import metasummary
@@ -153,7 +154,7 @@ def export_vamas(regions, path, institution="Not specified",
                  instrument="", operator="", experiment_id="",
                  sample_id="Sample", include_transmission=True,
                  metadata=None, experiment_metadata=None,
-                 casa_transmission=False, escape_depth=None):
+                 casa_transmission=False, escape_depth=None, notes=None):
     """Export selected regions as a VAMAS (ISO 14976) file.
 
     Sequential block layout: experiment mode NORM, scan mode REGULAR,
@@ -192,6 +193,8 @@ def export_vamas(regions, path, institution="Not specified",
     a = L.append
     # each block's lines and comment count, for the plain-character pass
     stretches = []
+    # what to say about the fits: see casaexport.export_notes
+    foreign, lost, gaps, shapes = 0, [], {}, []
 
     # ---- experiment header ----
     a("VAMAS Surface Chemical Analysis Standard Data Transfer Format 1988 May 4")
@@ -259,7 +262,18 @@ def export_vamas(regions, path, institution="Not specified",
         a(str(when.hour)); a(str(when.minute)); a(str(when.second))
         a("0")                    # hours in advance of GMT
         # block comment: include etch info for depth profiles
-        comment = list(casafit.to_lines(getattr(r, "fit", None)))
+        fit = getattr(r, "fit", None)
+        if casaexport.is_foreign(fit):     # a .kfit / .vgp fit
+            comment, why = casaexport.lines_for(fit)
+            if why:
+                lost.append((r.name, why))
+            else:
+                foreign += 1
+                for was, now, gap in casaexport.background_gaps(r, fit,
+                                                                comment):
+                    gaps[(was, now)] = max(gap, gaps.get((was, now), 0.0))
+        else:
+            comment = list(casafit.to_lines(fit))
         # the charge correction in force, the file's or the app's own, travels
         # as one plain Calib line (the CasaXPS convention), not in the axis
         total = 0.0
@@ -273,6 +287,9 @@ def export_vamas(regions, path, institution="Not specified",
             comment = casafit.plain_calib(comment, measured, measured + total)
         else:
             comment = casafit.plain_calib(comment)
+        # CasaXPS gets the closest shape it has for each it lacks
+        comment, said = casaexport.for_casaxps(comment)
+        shapes += said
         if nex:
             comment += [
                 "Technique : NEXAFS (written with technique AES dir so the "
@@ -404,6 +421,8 @@ def export_vamas(regions, path, institution="Not specified",
     with open(path, "w", newline="\r\n", encoding="latin-1",
               errors="replace") as fh:
         fh.write("\n".join(L) + "\n")
+    if notes is not None:
+        notes += casaexport.export_notes(foreign, lost, gaps, shapes)
     return len(usable)
 
 

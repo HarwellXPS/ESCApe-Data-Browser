@@ -1129,7 +1129,7 @@ def _gl_table(mode, mix, tail=0.0, phi=(0.0, 0.0), n=0):
         x = _TABLE_STEP * (idx - c)
         y = _gl_curve(x, mode_, mix_)
         if tail_ > 0.0:
-            y = np.where(idx < c, y + (1.0 - y) * np.exp(x * tail_), y)
+            y = np.where(idx < c, y + (1.0 - y) * np.exp(np.minimum(x * tail_, 0.0)), y)
         elif j_ > 0.0 and w_ > 1e-20:
             fall = np.exp(np.minimum(x, 0.0) * _PHI_DECAY / w_)
             y = np.where(idx < c, y + j_ * fall * (1.0 - y), y)

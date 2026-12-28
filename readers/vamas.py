@@ -12,6 +12,7 @@ from __future__ import annotations
 import os
 import re
 
+import casaexport
 import casafit
 import elements
 import vamasmeta
@@ -313,6 +314,8 @@ class VamasFile(SpectrumFile):
         # names spelled out for other programs, back as they were typed
         vamasspell.restore(b["comments"], b, ("id", "sample", "source_label",
                                               "species", "transition"))
+        # line shapes written as CasaXPS ones come back as they were fitted
+        casaexport.restore(b["comments"])
         return b
 
     # -- blocks -> regions ---------------------------------------------
