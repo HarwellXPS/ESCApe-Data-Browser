@@ -322,6 +322,103 @@ def calib_line(measured, assigned) -> str:
             "Regions Comps BE ADD")
 
 
+# a limit on a data point can come back a rounding error inside it once moved
+# there and back, and CasaXPS's rule for a region's points (_casa_positions)
+# would then drop that point; written this much wider it cannot
+_WIDEN = 1e-5
+
+_STEPS = ("step up", "edge up", "fixed step up",
+          "step down", "edge down", "fixed step down")
+
+_FIT_LINE = re.compile(
+    r"^(\s*CASA (region|comp) \(\*.*?\*\) \(\*(.*?)\*\))(.*)$")
+
+
+def _moved(line, region, comp):
+    """A ``CASA region`` / ``CASA comp`` line with its kinetic energies moved
+    by ``region`` / ``comp`` eV (any other line as it is): a region's two
+    limits and a step background's position, a component's position and its
+    limits. A linked position's offset is a difference and does not move."""
+    m = _FIT_LINE.match(line)
+    if not m:
+        return line
+    rest = m.group(4)
+    tokens = list(re.finditer(r"\S+", rest))
+
+    def num(i):
+        try:
+            return float(tokens[i].group())
+        except (IndexError, ValueError):
+            return None
+
+    shift = {}
+    if m.group(2) == "region":
+        lo, hi = num(0), num(1)
+        if lo is None or hi is None:
+            return line
+        apart = _WIDEN if lo <= hi else -_WIDEN
+        shift = {0: region - apart, 1: region + apart}
+        if m.group(3).strip().lower() in _STEPS:
+            shift[7] = region       # the fourth number after the averaging
+    else:
+        words = [t.group() for t in tokens]
+        if "Position" not in words:
+            return line
+        p = words.index("Position")
+        v, lo, hi, link = (num(p + i) for i in (1, 2, 3, 4))
+        shift = {p + 1: comp}
+        if (link is not None and link < 0) or (
+                None not in (v, lo, hi) and lo < hi and lo <= v <= hi):
+            shift[p + 2] = shift[p + 3] = comp
+    out, done = [m.group(1)], 0
+    for i, t in enumerate(tokens):
+        if i in shift and num(i) is not None:
+            out += [rest[done:t.start()], f"{num(i) + shift[i]:.12g}"]
+            done = t.end()
+    return "".join(out) + rest[done:]
+
+
+def add_calib(comment, line) -> list:
+    """``comment`` (a fit's section, or nothing) with the ``Calib`` line
+    ``line`` where CasaXPS reads it: inside the section, after its count of
+    such lines."""
+    if not comment:
+        return ["Casa Info Follows", "1", line, "0", "0", "0"]
+    if (len(comment) > 1
+            and comment[0].strip().lower().startswith("casa info follows")
+            and comment[1].strip().isdigit()):
+        return [comment[0], "1", line, *comment[2:]]
+    return [line, *comment]
+
+
+def plain_calib(comment) -> list:
+    """``comment`` with its charge correction as the one plain ``Calib`` line
+    (no ``Regions`` / ``Comps``), the fit's energies in the corrected frame as
+    such a line says: CasaXPS reads either form, KherveFitting applies only
+    the plain one. A comment that already is so, or has no ``Calib``, comes
+    back unchanged."""
+    cal = calibration(comment)
+    if cal is None:
+        return list(comment)
+    found = [i for i, raw in enumerate(comment)
+             if _CALIB.match(str(raw).strip())]
+    flags = _CALIB.match(comment[found[0]].strip()).group(3).upper().split()
+    if len(found) == 1 and not {"REGIONS", "COMPS"} & set(flags):
+        return list(comment)
+    region, comp = cal.region_shift - cal.shift, cal.comp_shift - cal.shift
+    out = [_moved(str(line), region, comp) for line in comment]
+    at = found[0]
+    out[at] = (f"Calib M = {cal.measured:.10g} A = {cal.assigned:.10g} "
+               "BE ADD")
+    for i in reversed(found[1:]):
+        del out[i]
+    # CasaXPS counts the lines: a section with the wrong count is not read
+    if (at >= 2 and out[at - 2].strip().lower().startswith("casa info follows")
+            and out[at - 1].strip().isdigit()):
+        out[at - 1] = "1"
+    return out
+
+
 def _fix_region_attribution(fit):
     """Correct a component's ``region`` when a file lists all its ``CASA
     region`` lines before any of their ``CASA comp`` lines (rather than
@@ -619,10 +716,11 @@ def curves(fit, energies, counts, hv, dwell=None, scans=1, prefer_csv=False):
                 kb = np.asarray(reg.known_background, dtype=float)
                 bg = kb[sel] / (scale or 1.0)
             elif segments:
-                bg = _stitched_background(segments, kx, y, cs, p0)
+                bg = _stitched_background(segments, kx, y, cs, p0, rshift)
             else:
                 bg = lineshapes.background(
-                    reg.background, y, reg.avg, x=kx, params=reg.params,
+                    reg.background, y, reg.avg, x=kx,
+                    params=_background_params(reg, rshift),
                     ctx=_casa_ctx(reg, cs, p0, p0 + len(sel) - 1))
             comps, total = [], (np.zeros(len(sel)) if bg is None else bg.copy())
             approx = False
@@ -717,6 +815,15 @@ def _casa_positions(ks, lo, hi, fallback):
     return np.arange(i0, i1 + 1) if i1 >= i0 else fallback
 
 
+def _background_params(reg, rshift):
+    """``reg.params`` for the raw kinetic-energy axis: a step background's
+    position is stored in the same frame as the region's limits."""
+    if (rshift and reg.casa and len(reg.params) > 3
+            and reg.background.strip().lower() in _STEPS):
+        return (*reg.params[:3], reg.params[3] + rshift, *reg.params[4:])
+    return reg.params
+
+
 def _casa_ctx(reg, cs, i0, i1):
     """``lineshapes.background(ctx=)`` for the region occupying positions
     ``i0..i1`` of the ascending-KE intensities ``cs``: the ``avg - 1`` points
@@ -731,7 +838,7 @@ def _casa_ctx(reg, cs, i0, i1):
     return (None, None)
 
 
-def _stitched_background(segments, kx, y, cs=None, p0=0):
+def _stitched_background(segments, kx, y, cs=None, p0=0, rshift=0.0):
     """The background of a segmented region: each segment's own background on
     its own points (a point shared by two segments keeps the first's), joined
     over ``kx``. NaN where no segment reaches or its type is not reproduced;
@@ -749,7 +856,8 @@ def _stitched_background(segments, kx, y, cs=None, p0=0):
         ctx = (_casa_ctx(seg, cs, p0 + int(idx[0]), p0 + int(idx[-1]))
                if cs is not None else None)
         part = lineshapes.background(seg.background, y[m], seg.avg, x=kx[m],
-                                     params=seg.params, ctx=ctx)
+                                     params=_background_params(seg, rshift),
+                                     ctx=ctx)
         if part is None:
             continue
         out[m] = part
